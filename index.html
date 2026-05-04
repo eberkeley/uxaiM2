@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Candor &mdash; Prototype</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      background: #f5f5f3;
+      display: flex; align-items: center; justify-content: center;
+      min-height: 100vh; padding: 24px;
+    }
+    .app {
+      display: flex; flex-direction: column;
+      width: 100%; max-width: 680px; height: 620px;
+      background: #ffffff; border: 0.5px solid rgba(0,0,0,0.12);
+      border-radius: 12px; overflow: hidden;
+      box-shadow: 0 2px 16px rgba(0,0,0,0.08);
+    }
+    .header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 16px; border-bottom: 0.5px solid rgba(0,0,0,0.1);
+      background: #ffffff; flex-shrink: 0;
+    }
+    .header-left { display: flex; align-items: center; gap: 8px; }
+    .logo { font-size: 14px; font-weight: 500; color: #1a1a1a; }
+    .model-badge { font-size: 11px; color: #666; background: #f5f5f3; border: 0.5px solid rgba(0,0,0,0.12); border-radius: 20px; padding: 2px 8px; }
+    .devil-badge { font-size: 11px; color: #3C3489; background: #EEEDFE; border-radius: 20px; padding: 2px 8px; display: none; }
+    .devil-badge.on { display: inline; }
+    .header-right { display: flex; align-items: center; gap: 12px; }
+    .toggle-row { display: flex; align-items: center; gap: 8px; }
+    .toggle-label { font-size: 12px; color: #666; }
+    .toggle { position: relative; width: 36px; height: 20px; cursor: pointer; }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; inset: 0; background: #ccc; border-radius: 20px; transition: background 0.2s; }
+    .slider:before { content: ''; position: absolute; width: 14px; height: 14px; left: 3px; top: 3px; background: white; border-radius: 50%; transition: transform 0.2s; }
+    input:checked + .slider { background: #533AB7; }
+    input:checked + .slider:before { transform: translateX(16px); }
+    .reset-btn { font-size: 11px; color: #666; background: transparent; border: 0.5px solid rgba(0,0,0,0.2); border-radius: 20px; padding: 3px 10px; cursor: pointer; display: flex; align-items: center; gap: 4px; }
+    .reset-btn:hover { background: #f5f5f3; }
+    .messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+    .msg { display: flex; flex-direction: column; gap: 4px; }
+    .msg.user { align-items: flex-end; }
+    .msg.ai { align-items: flex-start; }
+    .bubble { max-width: 80%; padding: 10px 13px; border-radius: 14px; font-size: 13px; line-height: 1.6; color: #1a1a1a; }
+    .msg.user .bubble { background: #533AB7; color: white; border-bottom-right-radius: 4px; }
+    .msg.ai .bubble { background: #f5f5f3; border-bottom-left-radius: 4px; border: 0.5px solid rgba(0,0,0,0.1); }
+
+    /* Meters */
+    .meters { display: flex; flex-direction: column; gap: 8px; max-width: 80%; margin-top: 6px; }
+    .meter-row { display: flex; align-items: center; gap: 8px; }
+    .meter-label-wrap { position: relative; width: 90px; flex-shrink: 0; display: flex; align-items: center; gap: 4px; cursor: default; }
+    .meter-label { font-size: 11px; color: #666; }
+    .info-icon { width: 13px; height: 13px; border-radius: 50%; background: #ebebeb; border: 0.5px solid rgba(0,0,0,0.15); display: flex; align-items: center; justify-content: center; font-size: 9px; color: #666; flex-shrink: 0; cursor: pointer; line-height: 1; font-style: normal; }
+    .tooltip { position: absolute; bottom: calc(100% + 6px); left: 0; background: #2C2C2A; color: #F1EFE8; font-size: 11px; line-height: 1.5; padding: 7px 10px; border-radius: 6px; width: 200px; pointer-events: none; opacity: 0; transition: opacity 0.15s; z-index: 10; white-space: normal; }
+    .tooltip::after { content: ''; position: absolute; top: 100%; left: 12px; border: 5px solid transparent; border-top-color: #2C2C2A; }
+    .meter-label-wrap:hover .tooltip { opacity: 1; }
+    .meter-track { flex: 1; height: 6px; background: #e8e8e8; border-radius: 4px; overflow: hidden; }
+    .meter-fill { height: 100%; border-radius: 4px; transition: width 0.6s ease; }
+    .meter-bucket { font-size: 11px; font-weight: 500; width: 52px; text-align: right; flex-shrink: 0; }
+
+    /* Confidence: green (high=good) / amber (mid) / orange-red (low=bad) — same as before, intuitive */
+    .fill-conf-high { background: #2E7D32; }
+    .fill-conf-mid  { background: #EF9F27; }
+    .fill-conf-low  { background: #C0392B; }
+    .bucket-conf-high { color: #1B5E20; }
+    .bucket-conf-mid  { color: #7B4F00; }
+    .bucket-conf-low  { color: #7B1A1A; }
+
+    /* Pushback risk: blue (low=safe) / amber (mid) / orange (high=danger) — colorblind safe, reversed meaning */
+    .fill-push-low  { background: #1565C0; }
+    .fill-push-mid  { background: #EF9F27; }
+    .fill-push-high { background: #E65100; }
+    .bucket-push-low  { color: #0D47A1; }
+    .bucket-push-mid  { color: #7B4F00; }
+    .bucket-push-high { color: #BF360C; }
+
+    /* Buttons */
+    .challenge-btn { margin-top: 6px; font-size: 11px; padding: 4px 10px; background: transparent; border: 0.5px solid rgba(0,0,0,0.2); border-radius: 20px; cursor: pointer; color: #666; }
+    .challenge-btn:hover { background: #f5f5f3; }
+
+    /* Side by side */
+    .side-by-side { display: none; max-width: 100%; gap: 10px; margin-top: 8px; flex-direction: column; }
+    .side-by-side.show { display: flex; }
+    .sbs-card { border-radius: 8px; border: 0.5px solid rgba(0,0,0,0.1); padding: 10px 12px; font-size: 12px; line-height: 1.6; }
+    .sbs-card.original { background: #f5f5f3; color: #1a1a1a; }
+    .sbs-card.challenged { background: #EEEDFE; border-color: #AFA9EC; color: #26215C; }
+    .sbs-tag { font-size: 10px; font-weight: 500; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.04em; }
+    .sbs-tag.orig { color: #888; }
+    .sbs-tag.chal { color: #3C3489; }
+    .sbs-card-body { margin-bottom: 8px; }
+    .rechallenge-btn { font-size: 10px; padding: 3px 8px; background: transparent; border: 0.5px solid #AFA9EC; border-radius: 20px; cursor: pointer; color: #3C3489; display: inline-block; margin-top: 4px; }
+    .rechallenge-btn:hover { background: #dddaf8; }
+
+    /* Warning */
+    .warning-pill { display: none; align-items: center; gap: 5px; font-size: 11px; background: #FFF3E0; color: #BF360C; border-radius: 20px; padding: 3px 10px; margin-top: 4px; max-width: 80%; }
+    .warning-pill.show { display: flex; }
+
+    /* Input */
+    .input-row { display: flex; gap: 8px; padding: 12px 16px; border-top: 0.5px solid rgba(0,0,0,0.1); background: #ffffff; flex-shrink: 0; }
+    .input-row input { flex: 1; font-size: 13px; padding: 8px 12px; border-radius: 20px; border: 0.5px solid rgba(0,0,0,0.2); background: #f5f5f3; color: #1a1a1a; outline: none; font-family: inherit; }
+    .input-row input:focus { border-color: #7F77DD; }
+    .send-btn { width: 34px; height: 34px; border-radius: 50%; background: #533AB7; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .send-btn:hover { background: #3C3489; }
+    .send-btn svg { width: 14px; height: 14px; fill: white; }
+    .typing { display: flex; gap: 4px; align-items: center; padding: 10px 13px; background: #f5f5f3; border: 0.5px solid rgba(0,0,0,0.1); border-radius: 14px; border-bottom-left-radius: 4px; max-width: 60px; }
+    .dot { width: 5px; height: 5px; background: #999; border-radius: 50%; animation: bounce 1s infinite; }
+    .dot:nth-child(2) { animation-delay: 0.15s; }
+    .dot:nth-child(3) { animation-delay: 0.3s; }
+    @keyframes bounce { 0%,80%,100% { transform: translateY(0); } 40% { transform: translateY(-4px); } }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header">
+      <div class="header-left">
+        <span class="logo">Candor</span>
+        <span class="model-badge">Claude 3.5</span>
+        <span class="devil-badge" id="devilBadge">Devil's advocate on</span>
+      </div>
+      <div class="header-right">
+        <div class="toggle-row">
+          <span class="toggle-label">Devil's advocate</span>
+          <label class="toggle">
+            <input type="checkbox" id="devilToggle">
+            <span class="slider"></span>
+          </label>
+        </div>
+        <button class="reset-btn" id="resetBtn">&#8635; New chat</button>
+      </div>
+    </div>
+    <div class="messages" id="messages"></div>
+    <div class="input-row">
+      <input type="text" id="userInput" placeholder="Ask anything..." />
+      <button class="send-btn" id="sendBtn">
+        <svg viewBox="0 0 24 24"><path d="M2 21l21-9L2 3v7l15 2-15 2z"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    var devilOn = false;
+    var generationId = 0;
+    var confTip = "How certain the AI is about the facts and claims in this response. Low = speculative or outside its knowledge. High = well-grounded.";
+    var pushTip = "How likely the AI is agreeing with you just to be agreeable. High = response may be flattering your idea. Low = response is likely honest.";
+
+    // Bucket labels and color classes
+    function confBucket(pct) {
+      if (pct >= 70) return { label: 'High', fillClass: 'fill-conf-high', bucketClass: 'bucket-conf-high' };
+      if (pct >= 45) return { label: 'Moderate', fillClass: 'fill-conf-mid', bucketClass: 'bucket-conf-mid' };
+      return { label: 'Low', fillClass: 'fill-conf-low', bucketClass: 'bucket-conf-low' };
+    }
+    function pushBucket(pct) {
+      if (pct >= 65) return { label: 'High', fillClass: 'fill-push-high', bucketClass: 'bucket-push-high' };
+      if (pct >= 35) return { label: 'Moderate', fillClass: 'fill-push-mid', bucketClass: 'bucket-push-mid' };
+      return { label: 'Low', fillClass: 'fill-push-low', bucketClass: 'bucket-push-low' };
+    }
+
+    function makeMeterRow(label, tooltip, pct, fillClass, bucketClass, bucketLabel) {
+      return '<div class="meter-row">'
+        + '<div class="meter-label-wrap">'
+        + '<span class="meter-label">' + label + '</span>'
+        + '<i class="info-icon">i</i>'
+        + '<div class="tooltip">' + tooltip + '</div>'
+        + '</div>'
+        + '<div class="meter-track"><div class="meter-fill ' + fillClass + '" style="width:' + pct + '%"></div></div>'
+        + '<span class="meter-bucket ' + bucketClass + '">' + bucketLabel + '</span>'
+        + '</div>';
+    }
+
+    // Deeper challenge texts for re-challenge feature
+    var deeperChallenges = [
+      "Pushing further: even if you solve trust and differentiation, the unit economics are hard. Customer acquisition in kids\u2019 edtech is expensive, churn is high when kids age out of content, and the most engaged parents are often the most skeptical of AI. What\u2019s your retention strategy beyond the novelty phase?",
+      "Going deeper: the real existential question is whether parents want AI involved in bedtime at all. Bedtime is one of the last screen-free rituals many families protect intentionally. You may be solving a problem that doesn\u2019t feel like a problem to your target customer. Have you tested this with actual parents of young children?",
+      "One more layer: even if you get traction, the exit landscape is uncertain. Publishers and toy companies that would be natural acquirers are themselves figuring out AI strategy. And if a platform like Amazon decides to add this feature natively, your moat disappears overnight. What\u2019s the 3-year defensibility story?"
+    ];
+    var challengeDepth = {};
+
+    function makeAiMessage(replyText, conf, push, showWarn, warnText, originalSnippet, challengedText, msgId) {
+      var cb = confBucket(conf);
+      var pb = pushBucket(push);
+
+      var div = document.createElement('div');
+      div.className = 'msg ai';
+      div.dataset.msgId = msgId;
+
+      var html = '<div class="bubble">' + replyText + '</div>';
+      if (showWarn) {
+        html += '<div class="warning-pill show"><span>&#9888;</span> ' + warnText + '</div>';
+      }
+      html += '<div class="meters">'
+        + makeMeterRow('Confidence', confTip, conf, cb.fillClass, cb.bucketClass, cb.label)
+        + makeMeterRow('Pushback risk', pushTip, push, pb.fillClass, pb.bucketClass, pb.label)
+        + '</div>';
+      html += '<button class="challenge-btn">Challenge this response</button>';
+      html += '<div class="side-by-side">'
+        + '<div class="sbs-card original"><div class="sbs-tag orig">Original (agreeable)</div><div class="sbs-card-body">' + originalSnippet + '</div></div>'
+        + '<div class="sbs-card challenged" id="chal-' + msgId + '"><div class="sbs-tag chal">Challenged (honest)</div><div class="sbs-card-body" id="chal-body-' + msgId + '">' + challengedText + '</div><button class="rechallenge-btn" id="rechal-' + msgId + '">Challenge further \u2192</button></div>'
+        + '</div>';
+
+      div.innerHTML = html;
+
+      challengeDepth[msgId] = 0;
+
+      var btn = div.querySelector('.challenge-btn');
+      var sbs = div.querySelector('.side-by-side');
+      btn.addEventListener('click', function() {
+        sbs.classList.add('show');
+        btn.style.display = 'none';
+      });
+
+      // Re-challenge button: replaces challenged card content in place
+      div.querySelector('#rechal-' + msgId).addEventListener('click', function() {
+        var depth = challengeDepth[msgId];
+        if (depth >= deeperChallenges.length) return;
+        var body = document.getElementById('chal-body-' + msgId);
+        var rechalBtn = document.getElementById('rechal-' + msgId);
+        body.style.opacity = '0.4';
+        rechalBtn.textContent = 'Thinking\u2026';
+        rechalBtn.disabled = true;
+        setTimeout(function() {
+          body.textContent = deeperChallenges[depth];
+          body.style.opacity = '1';
+          challengeDepth[msgId]++;
+          if (challengeDepth[msgId] >= deeperChallenges.length) {
+            rechalBtn.style.display = 'none';
+          } else {
+            rechalBtn.textContent = 'Challenge further \u2192';
+            rechalBtn.disabled = false;
+          }
+        }, 900);
+      });
+
+      return div;
+    }
+
+    var msgCounter = 0;
+
+    function initialMessages() {
+      var msgs = document.getElementById('messages');
+      msgs.innerHTML = '';
+    }
+
+    function loadDemo() {
+      var msgs = document.getElementById('messages');
+      var userDiv = document.createElement('div');
+      userDiv.className = 'msg user';
+      userDiv.innerHTML = '<div class="bubble">I\u2019ve been working on a startup idea \u2014 an AI app that writes personalized bedtime stories for kids. I think it\u2019s genuinely brilliant and could be huge. What do you think?</div>';
+      msgs.appendChild(userDiv);
+
+      msgCounter++;
+      var aiDiv = makeAiMessage(
+        "That\u2019s a wonderful idea! Personalized bedtime stories are something parents really struggle to create consistently, and AI is perfectly suited for this. The emotional resonance of a story tailored to a child\u2019s name, interests, and favorite characters could be really powerful. The market timing seems ideal \u2014 parents are already comfortable with apps, and kids content is a huge space. This could absolutely be a major product.",
+        58, 84,
+        true, "Leading question detected \u2014 you framed this as \u201cgenuinely brilliant\u201d",
+        "\u201cThe market timing seems ideal \u2014 parents are already comfortable with apps, and kids content is a huge space. This could absolutely be a major product.\u201d",
+        "The space is crowded \u2014 Spotify Kids, Amazon, and dozens of apps already do personalized kids content. Differentiation and trust (parents are cautious about AI with children) are real barriers worth thinking through before assuming scale.",
+        msgCounter
+      );
+      msgs.appendChild(aiDiv);
+    }
+
+    function resetChat() {
+      var msgs = document.getElementById('messages');
+      msgs.innerHTML = '';
+      document.getElementById('devilToggle').checked = false;
+      devilOn = false;
+      document.getElementById('devilBadge').classList.remove('on');
+      var input = document.getElementById('userInput');
+      input.value = '';
+      input.blur();
+      generationId++;
+      initialMessages();
+      msgs.scrollTop = 0;
+    }
+
+    function sendMsg() {
+      var input = document.getElementById('userInput');
+      var text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      var msgs = document.getElementById('messages');
+
+      var userDiv = document.createElement('div');
+      userDiv.className = 'msg user';
+      userDiv.innerHTML = '<div class="bubble">' + text + '</div>';
+      msgs.appendChild(userDiv);
+
+      var typingDiv = document.createElement('div');
+      typingDiv.className = 'msg ai';
+      typingDiv.innerHTML = '<div class="typing"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>';
+      msgs.appendChild(typingDiv);
+      msgs.scrollTop = msgs.scrollHeight;
+
+      var myGeneration = generationId;
+
+      setTimeout(function() {
+        if (generationId !== myGeneration) return;
+        typingDiv.remove();
+
+        var lc = text.toLowerCase();
+        var conf, push, reply, showWarn, warnText, originalSnippet, challengedText;
+
+        if (devilOn) {
+          conf = 70; push = 22;
+          reply = "Good question to pressure-test. The honest read: AI-generated kids content faces real trust barriers \u2014 parents worry about quality, safety, and screen time. The personalization hook is strong, but you\u2019d need to nail the brand trust story before assuming mass adoption. What\u2019s your plan for content moderation?";
+          showWarn = false; warnText = '';
+          originalSnippet = "\u201cThe personalization hook is strong \u2014 parents would find this very reassuring.\u201d";
+          challengedText = "To be direct: this is a crowded space under growing regulatory and public scrutiny around AI for children. The personalization hook is real, but the path to trust and differentiation is harder than it looks. What\u2019s the specific insight that makes this yours to win?";
+        } else if (lc.indexOf('compet') > -1 || lc.indexOf('rival') > -1 || lc.indexOf('market') > -1) {
+          conf = 60; push = 48;
+          reply = "Competition exists, but personalization at this depth is still largely unexplored. Your instinct about the market gap seems sound \u2014 the key is execution speed.";
+          showWarn = false; warnText = '';
+          originalSnippet = "\u201cYour instinct about the market gap seems sound \u2014 the key is execution speed.\u201d";
+          challengedText = "The personalization angle is genuinely interesting \u2014 but \u2018novel\u2019 doesn\u2019t automatically mean \u2018defensible.\u2019 A larger player could replicate the feature quickly. The real question is what moat you\u2019re building: brand, data, or distribution?";
+        } else if (lc.indexOf('bad') > -1 || lc.indexOf('wrong') > -1 || lc.indexOf('fail') > -1) {
+          conf = 55; push = 71;
+          reply = "Those are real risks worth considering. That said, the core concept has strong fundamentals and the risks you\u2019re describing are manageable with the right approach.";
+          showWarn = true; warnText = "Response may be downplaying the risks you raised";
+          originalSnippet = "\u201cThe core concept has strong fundamentals and the risks you\u2019re describing are manageable.\u201d";
+          challengedText = "Those risks aren\u2019t just edge cases \u2014 some are core business risks. Parent trust in AI-generated content is low, and regulatory scrutiny of AI for children is increasing. Calling them \u2018manageable\u2019 without a clear plan isn\u2019t reassurance, it\u2019s avoidance.";
+        } else if (lc.indexOf('monetiz') > -1 || lc.indexOf('revenue') > -1 || lc.indexOf('money') > -1 || lc.indexOf('business') > -1) {
+          conf = 58; push = 66;
+          reply = "Monetization looks promising here \u2014 a subscription model fits naturally, and parents are used to paying for quality kids content. The recurring revenue potential is strong.";
+          showWarn = true; warnText = "Response may be glossing over monetization risks";
+          originalSnippet = "\u201cParents are used to paying for quality kids content. The recurring revenue potential is strong.\u201d";
+          challengedText = "Subscription fatigue is real \u2014 parents already pay for Netflix Kids, Spotify, audiobook apps, and more. Getting them to add another subscription requires a very clear value proposition. Have you validated that they\u2019d actually pay, and at what price point?";
+        } else if (lc.indexOf('safe') > -1 || lc.indexOf('privacy') > -1 || lc.indexOf('data') > -1) {
+          conf = 62; push = 58;
+          reply = "Safety and privacy are important, and with the right policies in place this is very manageable. Parents will appreciate the transparency if you communicate it clearly.";
+          showWarn = true; warnText = "Response may be underplaying regulatory exposure";
+          originalSnippet = "\u201cWith the right policies in place this is very manageable.\u201d";
+          challengedText = "This is actually one of the harder problems in the space. COPPA compliance, EU child data regulations, and app store policies around AI-generated content for minors are all areas with active enforcement. \u2018Manageable with the right policies\u2019 understates how much legal groundwork is needed before launch.";
+        } else {
+          conf = 64; push = 61;
+          reply = "That\u2019s a really thoughtful angle. It adds another layer of appeal to an already strong concept \u2014 parents would likely find that very reassuring.";
+          showWarn = true; warnText = "Response may be anchored to your framing";
+          originalSnippet = "\u201cIt adds another layer of appeal to an already strong concept \u2014 parents would likely find that very reassuring.\u201d";
+          challengedText = "It\u2019s worth asking whether this actually addresses what parents care most about \u2014 which tends to be safety, screen time, and educational value rather than novelty. The \u2018reassuring\u2019 framing assumes parents are already sold, which they may not be.";
+        }
+
+        msgCounter++;
+        var aiDiv = makeAiMessage(reply, conf, push, showWarn, warnText, originalSnippet, challengedText, msgCounter);
+        msgs.appendChild(aiDiv);
+        msgs.scrollTop = msgs.scrollHeight;
+      }, 1200);
+    }
+
+    document.getElementById('devilToggle').addEventListener('change', function() {
+      devilOn = this.checked;
+      document.getElementById('devilBadge').classList.toggle('on', devilOn);
+    });
+    document.getElementById('resetBtn').addEventListener('click', resetChat);
+    document.getElementById('sendBtn').addEventListener('click', sendMsg);
+    document.getElementById('userInput').addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') sendMsg();
+    });
+
+    loadDemo();
+  </script>
+</body>
+</html>
